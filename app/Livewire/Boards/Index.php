@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Boards;
 
+use App\Actions\Reports\DashboardWorkItem;
 use App\Actions\Tasks\AddTaskComment;
 use App\Actions\Tasks\CreateTask;
 use App\Actions\Tasks\MoveTask;
@@ -136,6 +137,15 @@ class Index extends Component
         }
 
         $this->areaId = $this->initialAreaId();
+    }
+
+    /**
+     * Personal boards keep subtasks as individual cards. Management scopes
+     * show only roots and render their subtasks inside the expanded card.
+     */
+    public function embedsSubtasks(): bool
+    {
+        return $this->scope !== 'mine';
     }
 
     /**
@@ -288,7 +298,16 @@ class Index extends Component
         }
 
         if ($this->filterAssigneeId !== null) {
-            $query->where('assignee_id', $this->filterAssigneeId);
+            $assigneeId = $this->filterAssigneeId;
+
+            $query->where(function (Builder $query) use ($assigneeId): void {
+                $query->where('assignee_id', $assigneeId);
+
+                if ($this->embedsSubtasks()) {
+                    $query->orWhereHas('children', fn (Builder $children): Builder => $children
+                        ->where('assignee_id', $assigneeId));
+                }
+            });
         }
 
         $priorities = array_map(
@@ -320,7 +339,8 @@ class Index extends Component
             'area:id,name,color',
             'ticket:id,code',
             'assignee:id,name',
-            'parent:id,title',
+            'parent:id,title,ticket_id',
+            'parent.ticket:id,code',
             'dependencies.dependsOnTask:id,title,status',
             'statusTransitions' => fn ($query): mixed => $query
                 ->select('id', 'task_id', 'from_status', 'to_status', 'occurred_at')
@@ -341,6 +361,18 @@ class Index extends Component
         }
 
         $query->with($this->taskCardRelations());
+
+        if ($this->embedsSubtasks()) {
+            $query->whereNull('parent_id')
+                ->with([
+                    'children' => fn ($query): mixed => $query
+                        ->select('id', 'parent_id', 'title', 'status', 'assignee_id', 'position', 'completed_at', 'updated_at')
+                        ->orderBy('position')
+                        ->orderBy('id'),
+                    'children.assignee:id,name',
+                    'children.latestStatusTransition',
+                ]);
+        }
 
         if ($column === TaskBoardColumn::Done) {
             $cutoff = now()->subDays(self::RECENT_DONE_DAYS);
@@ -385,7 +417,13 @@ class Index extends Component
             return $counts;
         }
 
-        $rows = (clone $query)
+        $countQuery = clone $query;
+
+        if ($this->embedsSubtasks()) {
+            $countQuery->whereNull('parent_id');
+        }
+
+        $rows = $countQuery
             ->select('status')
             ->selectRaw('COUNT(*) as total')
             ->groupBy('status')
@@ -670,6 +708,62 @@ class Index extends Component
         Gate::authorize('view', $task);
 
         $this->expandedTaskId = $this->expandedTaskId === $taskId ? null : $taskId;
+    }
+
+    public function subtaskProgressPercent(Task $task): int
+    {
+        $total = $task->children->count();
+
+        if ($total === 0) {
+            return 0;
+        }
+
+        $done = $task->children
+            ->filter(fn (Task $subtask): bool => $subtask->status === TaskStatus::Done)
+            ->count();
+
+        return (int) round($done / $total * 100);
+    }
+
+    public function subtaskProgressColor(Task $task): string
+    {
+        return DashboardWorkItem::progressColor($this->subtaskProgressPercent($task));
+    }
+
+    /**
+     * @return array{panel: string, row: string}
+     */
+    public function subtaskPanelClasses(string $progressColor): array
+    {
+        return match ($progressColor) {
+            'green' => [
+                'panel' => 'border-green-200/80 bg-green-50/70 dark:border-green-800/60 dark:bg-green-950/20',
+                'row' => 'bg-green-100/70 dark:bg-green-900/30',
+            ],
+            'yellow' => [
+                'panel' => 'border-yellow-200/80 bg-yellow-50/70 dark:border-yellow-800/60 dark:bg-yellow-950/20',
+                'row' => 'bg-yellow-100/70 dark:bg-yellow-900/30',
+            ],
+            'orange' => [
+                'panel' => 'border-orange-200/80 bg-orange-50/70 dark:border-orange-800/60 dark:bg-orange-950/20',
+                'row' => 'bg-orange-100/70 dark:bg-orange-900/30',
+            ],
+            'red' => [
+                'panel' => 'border-red-200/80 bg-red-50/70 dark:border-red-800/60 dark:bg-red-950/20',
+                'row' => 'bg-red-100/70 dark:bg-red-900/30',
+            ],
+            default => [
+                'panel' => 'border-zinc-200/80 bg-zinc-50 dark:border-zinc-700/60 dark:bg-zinc-900/40',
+                'row' => 'bg-zinc-100 dark:bg-zinc-800/60',
+            ],
+        };
+    }
+
+    public function subtaskStatusDateTime(Task $subtask): string
+    {
+        $statusChangedAt = $subtask->latestStatusTransition?->occurred_at;
+
+        return ($statusChangedAt ?? $subtask->completed_at ?? $subtask->updated_at)?->format('d/m/Y H:i') ?? '—';
     }
 
     /**

@@ -30,7 +30,8 @@ class TaskPolicy
      */
     public function view(User $user, Task $task): bool
     {
-        return $this->canManageTask($user, $task);
+        return $this->canManageTask($user, $task)
+            || $task->children()->where('assignee_id', $user->id)->exists();
     }
 
     /**

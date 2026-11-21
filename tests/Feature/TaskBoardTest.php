@@ -301,11 +301,12 @@ it('labels the pending status as Por hacer', function () {
     expect(TaskStatus::Todo->label())->toBe('Por hacer');
 });
 
-it('shows the parent task on expanded subtasks without the board origin badge', function () {
+it('shows the parent task on assigned subtask cards without the board origin badge', function () {
     $this->seed(RolesAndPermissionsSeeder::class);
 
     $admin = User::factory()->superAdmin()->create();
-    $area = Area::factory()->create();
+    $area = Area::factory()->create(['manager_id' => null]);
+    $collaborator = User::factory()->colaborador()->create(['area_id' => $area->id]);
     $ticket = Ticket::factory()->create(['area_id' => $area->id]);
     $ticketTask = Task::factory()->create([
         'area_id' => $area->id,
@@ -315,13 +316,17 @@ it('shows the parent task on expanded subtasks without the board origin badge', 
     $parent = Task::factory()->create(['area_id' => $area->id, 'title' => 'Tarea principal visible']);
     $subtask = Task::factory()->childOf($parent)->create([
         'area_id' => $area->id,
+        'assignee_id' => $collaborator->id,
         'title' => 'Subtarea sin ticket',
     ]);
 
     Livewire::actingAs($admin)->test(Index::class)
         ->call('toggleCard', $ticketTask->id)
         ->assertSee($ticket->code)
-        ->call('toggleCard', $subtask->id)
+        ->assertDontSee('Tablero');
+
+    Livewire::actingAs($collaborator)->test(Index::class)
+        ->assertSet('scope', 'mine')
         ->assertSee('Subtarea de')
         ->assertSee('Tarea principal visible')
         ->assertDontSee('Tablero');

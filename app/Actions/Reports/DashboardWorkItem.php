@@ -176,7 +176,7 @@ final class DashboardWorkItem
         return $date?->format('d/m/Y H:i');
     }
 
-    private static function progressColor(int $percent): string
+    public static function progressColor(int $percent): string
     {
         return match (true) {
             $percent >= 100 => 'green',

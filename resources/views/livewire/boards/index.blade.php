@@ -15,6 +15,9 @@
                         </flux:select.option>
                     @endforeach
                 </flux:select>
+                <flux:text class="mt-1 text-xs text-zinc-500">
+                    {{ __('Mis tareas muestra las subtareas como tarjetas; los alcances de área y global las agrupan en la tarea principal.') }}
+                </flux:text>
             </flux:field>
 
             @if ($scope !== 'all')
@@ -142,6 +145,7 @@
                                         : '#71717a';
                                 $movement = $this->latestColumnMovement($task);
                                 $isExpanded = $expandedTaskId === $task->id;
+                                $embedsSubtasks = $this->embedsSubtasks();
                                 $quickTransitions = $this->quickTransitions($task);
                             @endphp
                             <div
@@ -188,37 +192,52 @@
                                     </flux:dropdown>
                                 </div>
 
-                                <div class="flex items-start justify-between gap-2 ps-6">
-                                    <p
-                                        class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800 dark:text-zinc-100"
-                                        title="{{ $task->title }}"
-                                    >
-                                        {{ $task->title }}
-                                    </p>
+                                <div class="ps-6">
+                                    <div class="flex items-start justify-between gap-2">
+                                        <p
+                                            class="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800 dark:text-zinc-100"
+                                            title="{{ $task->title }}"
+                                        >
+                                            {{ $task->title }}
+                                        </p>
 
-                                    @if ($task->assignee)
-                                        <flux:avatar
-                                            circle
-                                            size="xs"
-                                            color="auto"
-                                            color:seed="{{ $task->assignee_id }}"
-                                            name="{{ $task->assignee->name }}"
-                                            :tooltip="$task->due_at
-                                                ? __(':name · vence :date', [
-                                                    'name' => $task->assignee->name,
-                                                    'date' => $task->due_at->format('d/m/Y'),
-                                                ])
-                                                : __(':name · sin fecha límite', ['name' => $task->assignee->name])"
-                                            tooltip:position="top"
-                                        />
-                                    @else
-                                        <flux:avatar
-                                            circle
-                                            size="xs"
-                                            icon="user"
-                                            :tooltip="__('Sin responsable')"
-                                            tooltip:position="top"
-                                        />
+                                        @if ($task->assignee)
+                                            <flux:avatar
+                                                circle
+                                                size="xs"
+                                                color="auto"
+                                                color:seed="{{ $task->assignee_id }}"
+                                                name="{{ $task->assignee->name }}"
+                                                :tooltip="$task->due_at
+                                                    ? __(':name · vence :date', [
+                                                        'name' => $task->assignee->name,
+                                                        'date' => $task->due_at->format('d/m/Y'),
+                                                    ])
+                                                    : __(':name · sin fecha límite', ['name' => $task->assignee->name])"
+                                                tooltip:position="top"
+                                            />
+                                        @else
+                                            <flux:avatar
+                                                circle
+                                                size="xs"
+                                                icon="user"
+                                                :tooltip="__('Sin responsable')"
+                                                tooltip:position="top"
+                                            />
+                                        @endif
+                                    </div>
+
+                                    @if ($task->parent)
+                                        <button
+                                            type="button"
+                                            wire:sort:ignore
+                                            wire:click.stop="openDetails({{ $task->parent_id }})"
+                                            class="mt-1 inline-flex max-w-full items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/40"
+                                        >
+                                            <span class="truncate">
+                                                {{ $task->parent->ticket?->code ? $task->parent->ticket->code.' · ' : '' }}{{ __('Subtarea de: :title', ['title' => $task->parent->title]) }}
+                                            </span>
+                                        </button>
                                     @endif
                                 </div>
 
@@ -280,6 +299,58 @@
                                             <p class="mt-2 text-xs text-amber-600">
                                                 {{ __('Dependencia pendiente') }}
                                             </p>
+                                        @endif
+
+                                        @if ($embedsSubtasks && $task->children->isNotEmpty())
+                                            @php
+                                                $subtaskTotal = $task->children->count();
+                                                $subtaskDone = $task->children->filter(fn ($subtask): bool => $subtask->status === \App\TaskStatus::Done)->count();
+                                                $subtaskColor = $this->subtaskProgressColor($task);
+                                                $subtaskClasses = $this->subtaskPanelClasses($subtaskColor);
+                                            @endphp
+                                            <div class="mt-3 rounded-lg border p-2 {{ $subtaskClasses['panel'] }}">
+                                                <div class="mb-2 flex items-center justify-between gap-2">
+                                                    <flux:text class="text-xs font-medium">
+                                                        {{ __('Subtareas') }} {{ $subtaskDone }}/{{ $subtaskTotal }}
+                                                    </flux:text>
+                                                    <flux:progress
+                                                        :value="$this->subtaskProgressPercent($task)"
+                                                        :color="$subtaskColor"
+                                                        class="h-1.5 w-20"
+                                                    />
+                                                </div>
+
+                                                <div class="flex flex-col gap-1">
+                                                    @foreach ($task->children as $subtask)
+                                                        <div
+                                                            class="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs {{ $subtaskClasses['row'] }}"
+                                                            wire:key="board-subtask-{{ $subtask->id }}"
+                                                        >
+                                                            <div class="min-w-0 flex-1">
+                                                                <p class="truncate font-medium" title="{{ $subtask->title }}">
+                                                                    {{ $subtask->title }}
+                                                                </p>
+                                                                <p class="mt-0.5 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                                                                    {{ $subtask->assignee?->name ?? __('Sin responsable') }}
+                                                                    · {{ $this->subtaskStatusDateTime($subtask) }}
+                                                                </p>
+                                                            </div>
+
+                                                            <flux:badge size="sm" :color="$subtask->status->badgeColor()">
+                                                                {{ $subtask->status->label() }}
+                                                            </flux:badge>
+
+                                                            <flux:button
+                                                                size="xs"
+                                                                variant="ghost"
+                                                                icon="eye"
+                                                                :tooltip="__('Ver detalle')"
+                                                                wire:click.stop="openDetails({{ $subtask->id }})"
+                                                            />
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            </div>
                                         @endif
 
                                         <div class="mt-3 flex flex-wrap items-center justify-between gap-2">

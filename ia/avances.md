@@ -21,6 +21,37 @@
 
 ---
 
+## 2026-11-21 — UX de pizarras según el alcance del tablero ✅
+
+- **Fase:** Fase 4 (Kanban), mejora de UX/UI. El dashboard no se modificó.
+- **Qué se hizo:**
+    - La vista de las pizarras ahora depende del `scope` existente: `Mis tareas` mantiene las subtareas como **tarjetas individuales**, mientras que `Mi área` y el alcance global muestran solo **tareas raíz** y agrupan sus subtareas dentro de la tarjeta principal al expandirla.
+    - `boardTasks()` y `columnCounts()` filtran `parent_id = null` en los alcances de gestión. `taskCardRelations()` carga `parent.ticket:id,code` para mostrar el contexto sin consultas adicionales.
+    - En `Mis tareas`, cada subtarea lleva un chip visible `TKT-xxxx · Subtarea de: …` que abre el detalle de la tarea padre; así se sabe a qué ticket/tarea pertenece sin expandir.
+    - En los alcances de gestión, la raíz expandida muestra un checklist con responsable, fecha de la última transición, badge de estado, conteo `1/2` y barra de progreso con los mismos colores del dashboard. El panel es informativo: los cambios de estado siguen por drag & drop en la pizarra personal.
+    - Se añadió texto ayudante bajo el selector de alcance para explicar el comportamiento.
+    - `TaskPolicy::view()` permite ver la raíz a quien tiene una subtarea asignada, sin conceder `update` ni `move` sobre la raíz.
+    - El filtro por responsable en alcances de gestión incluye raíces con subtareas asignadas a esa persona, para que filtrar por un colaborador no oculte su trabajo.
+- **Hallazgos:**
+    - La prueba `shows the parent task on expanded subtasks without the board origin badge` usaba un super_admin (alcance global) y expandía directamente la subtarea, que ya no es tarjeta en ese alcance. Se adaptó: el código de ticket se valida como admin y el contexto de padre se valida como colaborador en `Mis tareas`.
+    - La prueba `uses the area scope by default for area managers` hacía `assertDontSee('Todas las áreas')`; el texto ayudante nuevo contenía esa frase. Se reescribió como «alcances de área y global» para no confundir la opción del selector.
+    - El eager load de `children` tipado como `Builder` falló porque Eloquent pasa una `Relation`; se ajustó a `fn ($query): mixed`, igual que el resto de relaciones del componente.
+- **Decisiones:**
+    - El `scope` existente gobierna la vista: no se añadió un toggle nuevo ni una cuarta columna.
+    - El colaborador sigue viendo lo asignado como tarjetas individuales; el jefe ve el desglose dentro de la raíz, que es quien lo crea y supervisa.
+    - Las subtareas embebidas son de solo lectura para no introducir nuevos botones manuales: se conserva la regla de que el único botón manual es `En proceso → Pruebas` en raíces.
+    - Se reutilizó `DashboardWorkItem::progressColor()` —ahora pública— para no introducir colores nuevos.
+- **Próximo paso:** Fase 7 — Hardening y entrega: SMTP real, `storage:link`, queue worker, scheduler, rate limiting y verificación final de extremo a extremo. Publicar los commits pendientes cuando haya credenciales/SSH disponibles.
+- **Comandos ejecutados:**
+    - `php artisan make:test --pest BoardScopeViewTest --no-interaction`
+    - `vendor/bin/pint --dirty --format agent` → aplicado.
+    - `php artisan test --compact tests/Feature/BoardScopeViewTest.php tests/Feature/TaskBoardTest.php tests/Feature/TasksMineTest.php tests/Feature/BoardHistoryTest.php tests/Feature/Policies/TaskPolicyTest.php` → **41/41 en verde, 163 aserciones**.
+    - `php artisan test --compact` → **201/201 en verde, 679 aserciones**.
+    - `vendor/bin/phpstan analyse --no-progress --error-format=raw` → **0 errores**.
+    - `npm run build` → compilación correcta.
+
+---
+
 ## 2026-11-21 — Sincronización de tickets cerrados y KPI de tickets abiertos ✅
 
 - **Fase:** corrección de consistencia de datos descubierta al revisar el dashboard.

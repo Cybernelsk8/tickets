@@ -110,3 +110,20 @@ it('lets area managers create subtasks in their managed area', function () {
 
     expect(Gate::forUser($jefeArea)->allows('createSubtask', $task))->toBeTrue();
 });
+
+it('lets a collaborator view the parent of an assigned subtask without editing it', function () {
+    $this->seed(RolesAndPermissionsSeeder::class);
+
+    $area = Area::factory()->create(['manager_id' => null]);
+    $collaborator = User::factory()->colaborador()->create(['area_id' => $area->id]);
+    $owner = User::factory()->colaborador()->create(['area_id' => $area->id]);
+    $root = Task::factory()->create([
+        'area_id' => $area->id,
+        'assignee_id' => $owner->id,
+        'created_by' => $owner->id,
+    ]);
+    Task::factory()->childOf($root)->create(['assignee_id' => $collaborator->id]);
+
+    expect(Gate::forUser($collaborator)->allows('view', $root))->toBeTrue()
+        ->and(Gate::forUser($collaborator)->allows('update', $root))->toBeFalse();
+});
